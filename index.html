@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>おかね管理 v0</title>
+<style>
+  :root{
+    --bg:#f4f6f8; --card:#ffffff; --text:#1f2d3a; --sub:#7a8a99;
+    --accent:#2f8f83; --accent-light:#e3f2f0;
+    --in:#2f8f83; --out:#d4645c; --line:#e3e8ee;
+    --radius:14px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;
+       background:var(--bg); color:var(--text); font-size:15px; padding-bottom:90px;}
+  h1,h2,h3{margin:0;}
+  button{font-family:inherit;}
+
+  /* ---- lock screen ---- */
+  #lockScreen{position:fixed; inset:0; background:var(--bg); z-index:100;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px;}
+  #lockScreen .lockIcon{font-size:40px;}
+  #lockMsg{color:var(--sub); font-size:14px; min-height:20px;}
+  .dots{display:flex; gap:14px;}
+  .dot{width:14px; height:14px; border-radius:50%; border:1.5px solid var(--sub);}
+  .dot.filled{background:var(--accent); border-color:var(--accent);}
+  .pad{display:grid; grid-template-columns:repeat(3,72px); gap:14px;}
+  .pad button{height:72px; border-radius:50%; border:none; background:var(--card);
+    font-size:24px; box-shadow:0 1px 3px rgba(0,0,0,.08); cursor:pointer;}
+  .pad button:active{background:var(--accent-light);}
+
+  /* ---- header ---- */
+  header{padding:18px 16px 8px;}
+  header h1{font-size:20px;}
+  .balanceCard{margin:10px 16px; background:linear-gradient(135deg,#2f8f83,#276f79);
+    color:#fff; border-radius:var(--radius); padding:18px;}
+  .balanceCard .label{font-size:12px; opacity:.85;}
+  .balanceCard .amount{font-size:30px; font-weight:700; margin-top:2px;}
+  .balanceCard .note{font-size:11px; opacity:.75; margin-top:6px;}
+
+  /* ---- tabs ---- */
+  nav{position:fixed; bottom:0; left:0; right:0; background:var(--card);
+    display:flex; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); z-index:50;}
+  nav button{flex:1; background:none; border:none; padding:10px 0 8px; font-size:11px;
+    color:var(--sub); cursor:pointer;}
+  nav button .ico{display:block; font-size:20px; margin-bottom:2px;}
+  nav button.active{color:var(--accent); font-weight:600;}
+
+  /* ---- sections ---- */
+  section{display:none; padding:0 16px;}
+  section.active{display:block;}
+  .card{background:var(--card); border-radius:var(--radius); padding:14px;
+    margin-bottom:14px; box-shadow:0 1px 2px rgba(0,0,0,.05);}
+  .card h3{font-size:14px; margin-bottom:10px; color:var(--sub); font-weight:600;}
+
+  /* ---- timeline ---- */
+  .tl-item{display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--line);}
+  .tl-item:last-child{border-bottom:none;}
+  .tl-date{font-size:12px; color:var(--sub); width:52px; flex-shrink:0;}
+  .tl-name{flex:1; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .tl-amt{font-weight:600; font-size:14px;}
+  .tl-amt.in{color:var(--in);} .tl-amt.out{color:var(--out);}
+  .tl-bal{font-size:11px; color:var(--sub); width:78px; text-align:right; flex-shrink:0;}
+  .tl-month{font-size:12px; font-weight:700; color:var(--accent); padding:10px 0 2px;}
+  .badge{font-size:10px; background:var(--accent-light); color:var(--accent);
+    border-radius:6px; padding:1px 5px; margin-left:4px;}
+
+  /* ---- forms ---- */
+  input,select,textarea{width:100%; padding:10px; border:1px solid var(--line); border-radius:10px;
+    font-size:15px; font-family:inherit; background:#fbfcfd; margin-bottom:8px;}
+  textarea{resize:vertical; min-height:56px;}
+  label{font-size:12px; color:var(--sub); display:block; margin-bottom:3px;}
+  .row{display:flex; gap:8px;} .row>*{flex:1;}
+  .btn{display:block; width:100%; padding:12px; border:none; border-radius:10px;
+    background:var(--accent); color:#fff; font-size:15px; font-weight:600; cursor:pointer;}
+  .btn.sub{background:var(--accent-light); color:var(--accent);}
+  .btn.small{width:auto; padding:6px 12px; font-size:12px; display:inline-block;}
+  .btn.danger{background:#fbe9e8; color:var(--out);}
+  .seg{display:flex; background:var(--bg); border-radius:10px; padding:3px; margin-bottom:8px;}
+  .seg button{flex:1; border:none; background:none; padding:8px; border-radius:8px;
+    font-size:14px; color:var(--sub); cursor:pointer;}
+  .seg button.sel{background:var(--card); color:var(--text); font-weight:600;
+    box-shadow:0 1px 2px rgba(0,0,0,.08);}
+
+  /* ---- wants ---- */
+  .want{padding:12px 0; border-bottom:1px solid var(--line);}
+  .want:last-child{border-bottom:none;}
+  .want .name{font-weight:600; font-size:15px;}
+  .want .meta{font-size:12px; color:var(--sub); margin-top:3px; white-space:pre-wrap;}
+  .want .meta a{color:var(--accent);}
+  .want .actions{margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;}
+  .price{color:var(--accent); font-weight:600; font-size:13px;}
+  .empty{color:var(--sub); font-size:13px; text-align:center; padding:14px 0;}
+
+  /* ---- modal ---- */
+  #modal{position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:80;
+    display:none; align-items:flex-end;}
+  #modal.open{display:flex;}
+  #modalBox{background:var(--card); width:100%; border-radius:18px 18px 0 0;
+    padding:18px 16px calc(24px + env(safe-area-inset-bottom)); max-height:80vh; overflow-y:auto;}
+  #modalBox h3{font-size:16px; margin-bottom:12px;}
+
+  details summary{cursor:pointer; font-size:14px; color:var(--accent); font-weight:600;
+    padding:4px 0; list-style:none;}
+  details summary::before{content:"＋ ";}
+  details[open] summary::before{content:"－ ";}
+  .listRow{display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); font-size:14px;}
+  .listRow:last-child{border-bottom:none;}
+  .listRow .grow{flex:1;}
+  .xbtn{border:none; background:none; color:var(--out); font-size:16px; cursor:pointer; padding:4px;}
+  .editbtn{border:none; background:none; color:var(--accent); font-size:14px; cursor:pointer; padding:4px;}
+</style>
+</head>
+<body>
+
+<!-- ロック画面 -->
+<div id="lockScreen">
+  <div class="lockIcon">🔒</div>
+  <div id="lockTitle" style="font-weight:600;">パスコードを入力</div>
+  <div id="lockMsg"></div>
+  <div class="dots" id="dots"></div>
+  <div class="pad" id="pad"></div>
+</div>
+
+<header><h1 id="pageTitle">💰 おかね管理 <span style="font-size:12px;color:var(--sub);">v0</span></h1></header>
+
+<div class="balanceCard" id="balCard">
+  <div class="label">今日時点の予測残高</div>
+  <div class="amount" id="todayBal">－</div>
+  <div class="note" id="balNote"></div>
+</div>
+
+<!-- ===== in/out予定 ===== -->
+<section id="sec-flow" class="active">
+  <div class="card">
+    <h3>📅 これからの予定（3ヶ月先まで・残高つき）</h3>
+    <div id="timeline"></div>
+  </div>
+
+  <div class="card">
+    <h3>登録</h3>
+    <details>
+      <summary>繰り返し予定を追加（毎月◯日）</summary>
+      <div style="padding-top:8px;">
+        <div class="seg" id="ruleTypeSeg">
+          <button class="sel" data-v="in">in（入る）</button>
+          <button data-v="out">out（出る）</button>
+        </div>
+        <label>名前（例: 給料 / クレカ引き落とし / 貯金）</label>
+        <input id="ruleName" placeholder="給料">
+        <div class="row">
+          <div><label>毎月の日にち</label><input id="ruleDay" type="number" min="1" max="31" placeholder="25"></div>
+          <div><label>金額（円）</label><input id="ruleAmt" type="number" inputmode="numeric" placeholder="200000"></div>
+        </div>
+        <button class="btn" onclick="addRule()">繰り返しを登録</button>
+      </div>
+    </details>
+    <details>
+      <summary>単発の予定を追加</summary>
+      <div style="padding-top:8px;">
+        <div class="seg" id="singleTypeSeg">
+          <button class="sel" data-v="in">in（入る）</button>
+          <button data-v="out">out（出る）</button>
+        </div>
+        <label>名前</label>
+        <input id="singleName" placeholder="ボーナス / 旅行代 など">
+        <div class="row">
+          <div><label>日付</label><input id="singleDate" type="date"></div>
+          <div><label>金額（円）</label><input id="singleAmt" type="number" inputmode="numeric"></div>
+        </div>
+        <button class="btn" onclick="addSingle()">単発を登録</button>
+      </div>
+    </details>
+    <details>
+      <summary>現在残高（起点）を設定</summary>
+      <div style="padding-top:8px;">
+        <label>いつ時点</label>
+        <input id="startDate" type="date">
+        <label>口座残高（円）</label>
+        <input id="startAmt" type="number" inputmode="numeric">
+        <button class="btn" onclick="setStart()">起点を保存</button>
+        <p style="font-size:12px;color:var(--sub);margin:8px 0 0;">実際の残高とズレてきたら、ここでいつでも修正できます。</p>
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h3>登録済みの繰り返し</h3>
+    <div id="ruleList"></div>
+  </div>
+</section>
+
+<!-- ===== 欲しいもの ===== -->
+<section id="sec-wants">
+  <div class="card">
+    <h3>➕ 欲しいものをメモ</h3>
+    <input id="wantName" placeholder="名前（例: イヤホン）">
+    <input id="wantPrice" type="number" inputmode="numeric" placeholder="ざっくり価格（円・任意）">
+    <textarea id="wantReason" placeholder="欲しい理由（任意）"></textarea>
+    <input id="wantLink" placeholder="リンク（任意）">
+    <button class="btn" onclick="addWant()">リストに追加</button>
+  </div>
+  <div class="card"><h3>💭 思案中</h3><div id="wantsIdea"></div></div>
+  <div class="card"><h3>🗓 購入時期きめた</h3><div id="wantsPlanned"></div></div>
+  <div class="card"><h3>✅ 購入済み（記録）</h3><div id="wantsBought"></div></div>
+</section>
+
+<!-- ===== 設定 ===== -->
+<section id="sec-settings">
+  <div class="card">
+    <h3>🔐 パスコード</h3>
+    <button class="btn sub" onclick="changePass()">パスコードを変更</button>
+  </div>
+  <div class="card">
+    <h3>💾 バックアップ</h3>
+    <button class="btn sub" onclick="exportData()">データを書き出す（JSON）</button>
+    <div style="height:8px;"></div>
+    <button class="btn sub" onclick="document.getElementById('importFile').click()">データを読み込む</button>
+    <input type="file" id="importFile" accept=".json" style="display:none;" onchange="importData(this)">
+    <p style="font-size:12px;color:var(--sub);margin:10px 0 0;">
+      データはこの端末のブラウザ内に自動保存されます。念のため、ときどき書き出してiCloud等に保存しておくと安心です。</p>
+  </div>
+  <div class="card">
+    <h3>📖 使い方（かんたん）</h3>
+    <p style="font-size:13px; line-height:1.8; margin:0;">
+      1. 「予定」タブで<b>現在残高（起点）</b>を設定<br>
+      2. 給料やクレカ引き落としを<b>繰り返し予定</b>で登録（毎月◯日）<br>
+      3. タイムラインで<b>未来の残高</b>を確認。金額が変わる月は予定をタップして「この回だけ変更」<br>
+      4. 「欲しい」タブに思いつきをメモ →余裕を見て<b>時期を決定</b>→買ったら<b>購入記録</b>（理由と値段が統計として残る）<br>
+      5. 貯金したい月は「貯金」という名前でout予定に登録するのがおすすめ
+    </p>
+  </div>
+</section>
+
+<nav>
+  <button class="active" data-sec="flow"><span class="ico">📅</span>予定</button>
+  <button data-sec="wants"><span class="ico">🛍</span>欲しい</button>
+  <button data-sec="settings"><span class="ico">⚙️</span>設定</button>
+</nav>
+
+<div id="modal" onclick="if(event.target===this)closeModal()"><div id="modalBox"></div></div>
+
+<script>
+/* ========== データ ========== */
+const KEY="kanekan_v0";
+let D=load();
+function load(){
+  try{const d=JSON.parse(localStorage.getItem(KEY)); if(d) return d;}catch(e){}
+  return {pass:null,start:null,rules:[],overrides:{},singles:[],wants:[]};
+}
+function save(){localStorage.setItem(KEY,JSON.stringify(D));}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const yen=n=>"¥"+Number(n).toLocaleString();
+const fmtD=s=>{const d=new Date(s+"T00:00");return (d.getMonth()+1)+"/"+d.getDate()+"("+"日月火水木金土"[d.getDay()]+")";};
+function todayStr(){const t=new Date();return t.getFullYear()+"-"+String(t.getMonth()+1).padStart(2,"0")+"-"+String(t.getDate()).padStart(2,"0");}
+
+/* ========== ロック ========== */
+let entered="", firstNew=null, lockMode="unlock";
+function drawDots(){document.getElementById("dots").innerHTML=[0,1,2,3].map(i=>`<div class="dot ${i<entered.length?"filled":""}"></div>`).join("");}
+function buildPad(){
+  const pad=document.getElementById("pad");
+  pad.innerHTML="";
+  ["1","2","3","4","5","6","7","8","9","","0","⌫"].forEach(k=>{
+    const b=document.createElement("button");
+    b.textContent=k; if(!k)b.style.visibility="hidden";
+    b.onclick=()=>keyIn(k); pad.appendChild(b);
+  });
+}
+function keyIn(k){
+  if(k==="⌫"){entered=entered.slice(0,-1);drawDots();return;}
+  if(entered.length>=4)return;
+  entered+=k; drawDots();
+  if(entered.length===4) setTimeout(checkPass,120);
+}
+function checkPass(){
+  const msg=document.getElementById("lockMsg"), title=document.getElementById("lockTitle");
+  if(lockMode==="setup"){
+    if(firstNew===null){firstNew=entered;entered="";drawDots();title.textContent="もう一度入力（確認）";return;}
+    if(firstNew===entered){D.pass=entered;save();unlock();}
+    else{msg.textContent="一致しません。最初からどうぞ";firstNew=null;entered="";drawDots();title.textContent="新しいパスコードを設定";}
+    return;
+  }
+  if(entered===D.pass){unlock();}
+  else{msg.textContent="ちがいます";entered="";drawDots();}
+}
+function unlock(){document.getElementById("lockScreen").style.display="none";renderAll();}
+function initLock(){
+  buildPad();drawDots();
+  if(!D.pass){lockMode="setup";document.getElementById("lockTitle").textContent="新しいパスコードを設定";}
+}
+function changePass(){
+  D.pass=null;save();entered="";firstNew=null;lockMode="setup";
+  document.getElementById("lockTitle").textContent="新しいパスコードを設定";
+  document.getElementById("lockMsg").textContent="";
+  document.getElementById("lockScreen").style.display="flex";drawDots();
+}
+
+/* ========== タブ ========== */
+document.querySelectorAll("nav button").forEach(b=>{
+  b.onclick=()=>{
+    document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active"));
+    document.querySelectorAll("section").forEach(x=>x.classList.remove("active"));
+    b.classList.add("active");
+    document.getElementById("sec-"+b.dataset.sec).classList.add("active");
+    document.getElementById("balCard").style.display = b.dataset.sec==="settings"?"none":"block";
+  };
+});
+function segVal(id){return document.querySelector("#"+id+" button.sel").dataset.v;}
+document.querySelectorAll(".seg").forEach(seg=>{
+  seg.querySelectorAll("button").forEach(b=>{
+    b.onclick=()=>{seg.querySelectorAll("button").forEach(x=>x.classList.remove("sel"));b.classList.add("sel");};
+  });
+});
+
+/* ========== in/out 予定 ========== */
+function setStart(){
+  const dt=document.getElementById("startDate").value, amt=document.getElementById("startAmt").value;
+  if(!dt||amt===""){alert("日付と金額を入力してください");return;}
+  D.start={date:dt,amount:Number(amt)};save();renderAll();
+}
+function addRule(){
+  const name=document.getElementById("ruleName").value.trim();
+  const day=Number(document.getElementById("ruleDay").value);
+  const amt=Number(document.getElementById("ruleAmt").value);
+  if(!name||!day||!amt){alert("名前・日にち・金額を入力してください");return;}
+  D.rules.push({id:uid(),name,type:segVal("ruleTypeSeg"),day,amount:amt});
+  save();
+  ["ruleName","ruleDay","ruleAmt"].forEach(i=>document.getElementById(i).value="");
+  renderAll();
+}
+function addSingle(){
+  const name=document.getElementById("singleName").value.trim();
+  const date=document.getElementById("singleDate").value;
+  const amt=Number(document.getElementById("singleAmt").value);
+  if(!name||!date||!amt){alert("名前・日付・金額を入力してください");return;}
+  D.singles.push({id:uid(),name,date,type:segVal("singleTypeSeg"),amount:amt});
+  save();
+  ["singleName","singleDate","singleAmt"].forEach(i=>document.getElementById(i).value="");
+  renderAll();
+}
+function delRule(id){if(confirm("この繰り返し予定を削除しますか？（過去の表示からも消えます）")){D.rules=D.rules.filter(r=>r.id!==id);save();renderAll();}}
+function delSingle(id){if(confirm("削除しますか？")){D.singles=D.singles.filter(s=>s.id!==id);save();renderAll();}}
+
+/* 予定の展開（起点日〜3ヶ月先） */
+function occurrences(){
+  if(!D.start)return[];
+  const list=[];
+  const from=new Date(D.start.date+"T00:00");
+  const to=new Date(); to.setMonth(to.getMonth()+3);
+  // 繰り返し
+  const cur=new Date(from.getFullYear(),from.getMonth(),1);
+  while(cur<=to){
+    const y=cur.getFullYear(),m=cur.getMonth();
+    const last=new Date(y,m+1,0).getDate();
+    D.rules.forEach(r=>{
+      const d=new Date(y,m,Math.min(r.day,last));
+      if(d<from||d>to)return;
+      const ds=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+      const okey=r.id+"_"+ds.slice(0,7);
+      const ov=D.overrides[okey];
+      if(ov==="skip")return;
+      list.push({date:ds,name:r.name,type:r.type,amount:(ov!==undefined&&ov!=="skip")?ov:r.amount,
+                 ruleId:r.id,okey,overridden:ov!==undefined});
+    });
+    cur.setMonth(cur.getMonth()+1);
+  }
+  // 単発
+  D.singles.forEach(s=>{
+    const d=new Date(s.date+"T00:00");
+    if(d>=from&&d<=to)list.push({date:s.date,name:s.name,type:s.type,amount:s.amount,singleId:s.id});
+  });
+  list.sort((a,b)=>a.date.localeCompare(b.date));
+  // 残高計算
+  let bal=D.start.amount;
+  list.forEach(o=>{bal+=o.type==="in"?o.amount:-o.amount;o.balance=bal;});
+  return list;
+}
+function renderFlow(){
+  const tl=document.getElementById("timeline");
+  if(!D.start){tl.innerHTML='<div class="empty">まず下の「現在残高（起点）を設定」から始めてください</div>';
+    document.getElementById("todayBal").textContent="－";
+    document.getElementById("balNote").textContent="起点が未設定です";
+  }else{
+    const occ=occurrences();
+    const today=todayStr();
+    let todayBal=D.start.amount;
+    occ.forEach(o=>{if(o.date<=today)todayBal=o.balance;});
+    document.getElementById("todayBal").textContent=yen(todayBal);
+    document.getElementById("balNote").textContent="起点: "+fmtD(D.start.date)+" "+yen(D.start.amount)+"（タイムラインの予定を反映）";
+    const future=occ.filter(o=>o.date>=today);
+    if(!future.length){tl.innerHTML='<div class="empty">予定がありません。下から登録してみてください</div>';}
+    else{
+      let html="",lastMonth="";
+      future.forEach(o=>{
+        const m=o.date.slice(0,7);
+        if(m!==lastMonth){lastMonth=m;html+=`<div class="tl-month">${Number(m.slice(5))}月</div>`;}
+        const sign=o.type==="in"?"+":"−";
+        const tap=o.ruleId?`onclick="editOcc('${o.okey}','${o.ruleId}','${o.date}')" style="cursor:pointer;"`:"";
+        html+=`<div class="tl-item" ${tap}>
+          <div class="tl-date">${fmtD(o.date)}</div>
+          <div class="tl-name">${esc(o.name)}${o.overridden?'<span class="badge">調整済</span>':""}${o.singleId?'<span class="badge">単発</span>':""}</div>
+          <div class="tl-amt ${o.type}">${sign}${yen(o.amount)}</div>
+          <div class="tl-bal">→${yen(o.balance)}</div>
+        </div>`;
+      });
+      tl.innerHTML=html;
+    }
+    document.getElementById("startDate").value=D.start.date;
+    document.getElementById("startAmt").value=D.start.amount;
+  }
+  // 繰り返し一覧
+  const rl=document.getElementById("ruleList");
+  rl.innerHTML=D.rules.length?D.rules.map(r=>`
+    <div class="listRow">
+      <div class="grow">${esc(r.name)} <span style="color:var(--sub);font-size:12px;">毎月${r.day}日</span></div>
+      <div class="tl-amt ${r.type}">${r.type==="in"?"+":"−"}${yen(r.amount)}</div>
+      <button class="xbtn" onclick="delRule('${r.id}')">✕</button>
+    </div>`).join("")
+    :'<div class="empty">まだありません</div>';
+}
+function editOcc(okey,ruleId,date){
+  const r=D.rules.find(x=>x.id===ruleId); if(!r)return;
+  openModal(`
+    <h3>${esc(r.name)}（${fmtD(date)}）だけ調整</h3>
+    <label>この回の金額（円）</label>
+    <input id="ovAmt" type="number" inputmode="numeric" value="${D.overrides[okey]!==undefined&&D.overrides[okey]!=="skip"?D.overrides[okey]:r.amount}">
+    <button class="btn" onclick="saveOv('${okey}')">この回だけ金額を変更</button>
+    <div style="height:8px;"></div>
+    <button class="btn danger" onclick="skipOv('${okey}')">この回はスキップ（なし）</button>
+    <div style="height:8px;"></div>
+    ${D.overrides[okey]!==undefined?`<button class="btn sub" onclick="resetOv('${okey}')">調整を取り消して元に戻す</button>`:""}
+  `);
+}
+function saveOv(okey){const v=Number(document.getElementById("ovAmt").value);if(!v){alert("金額を入力してください");return;}D.overrides[okey]=v;save();closeModal();renderAll();}
+function skipOv(okey){D.overrides[okey]="skip";save();closeModal();renderAll();}
+function resetOv(okey){delete D.overrides[okey];save();closeModal();renderAll();}
+
+/* ========== 欲しいもの ========== */
+function addWant(){
+  const name=document.getElementById("wantName").value.trim();
+  if(!name){alert("名前を入力してください");return;}
+  D.wants.push({id:uid(),name,
+    price:document.getElementById("wantPrice").value?Number(document.getElementById("wantPrice").value):null,
+    reason:document.getElementById("wantReason").value.trim(),
+    link:document.getElementById("wantLink").value.trim(),
+    status:"idea",createdAt:todayStr()});
+  save();
+  ["wantName","wantPrice","wantReason","wantLink"].forEach(i=>document.getElementById(i).value="");
+  renderWants();
+}
+function wantHtml(w){
+  let meta=[];
+  if(w.price)meta.push(`<span class="price">${yen(w.price)}くらい</span>`);
+  if(w.reason)meta.push("理由: "+esc(w.reason));
+  if(w.link)meta.push(`<a href="${escAttr(w.link)}" target="_blank">🔗 リンク</a>`);
+  if(w.status==="planned"&&w.plannedDate)meta.push("🗓 "+fmtD(w.plannedDate)+"ごろ買う予定");
+  if(w.status==="bought"){
+    meta.push("🛒 "+fmtD(w.boughtDate)+"に購入 "+(w.boughtPrice?yen(w.boughtPrice):""));
+    if(w.boughtReason)meta.push("動機: "+esc(w.boughtReason));
+    meta.push("（メモした日: "+fmtD(w.createdAt)+"）");
+  }
+  let actions="";
+  if(w.status==="idea")actions=`
+    <button class="btn small" onclick="planWant('${w.id}')">時期を決める</button>
+    <button class="btn small sub" onclick="buyWant('${w.id}')">もう買った</button>
+    <button class="btn small danger" onclick="delWant('${w.id}')">削除</button>`;
+  if(w.status==="planned")actions=`
+    <button class="btn small" onclick="buyWant('${w.id}')">購入した！</button>
+    <button class="btn small sub" onclick="unplanWant('${w.id}')">思案中に戻す</button>
+    <button class="btn small danger" onclick="delWant('${w.id}')">削除</button>`;
+  if(w.status==="bought")actions=`
+    <button class="btn small danger" onclick="delWant('${w.id}')">記録を削除</button>`;
+  return `<div class="want">
+    <div class="name">${esc(w.name)}</div>
+    <div class="meta">${meta.join("<br>")}</div>
+    <div class="actions">${actions}</div></div>`;
+}
+function renderWants(){
+  const g=s=>D.wants.filter(w=>w.status===s);
+  const put=(id,arr,emptyMsg)=>{document.getElementById(id).innerHTML=arr.length?arr.map(wantHtml).join(""):`<div class="empty">${emptyMsg}</div>`;};
+  put("wantsIdea",g("idea"),"思いついたら気軽にメモ");
+  put("wantsPlanned",g("planned").sort((a,b)=>(a.plannedDate||"").localeCompare(b.plannedDate||"")),"残高に余裕が見えたら時期を決めよう");
+  put("wantsBought",g("bought").sort((a,b)=>(b.boughtDate||"").localeCompare(a.boughtDate||"")),"購入記録はここに貯まります");
+}
+function planWant(id){
+  openModal(`<h3>いつごろ買う？</h3>
+    <label>購入予定日（ざっくりでOK）</label>
+    <input id="planDate" type="date">
+    <button class="btn" onclick="savePlan('${id}')">この時期に買うと決めた！</button>`);
+}
+function savePlan(id){
+  const d=document.getElementById("planDate").value;
+  if(!d){alert("日付を選んでください");return;}
+  const w=D.wants.find(x=>x.id===id);w.status="planned";w.plannedDate=d;
+  save();closeModal();renderWants();
+}
+function unplanWant(id){const w=D.wants.find(x=>x.id===id);w.status="idea";w.plannedDate=null;save();renderWants();}
+function buyWant(id){
+  const w=D.wants.find(x=>x.id===id);
+  openModal(`<h3>購入の記録: ${esc(w.name)}</h3>
+    <label>購入日</label><input id="buyDate" type="date" value="${todayStr()}">
+    <label>実際の値段（円）</label><input id="buyPrice" type="number" inputmode="numeric" value="${w.price||""}">
+    <label>買った動機・理由（あとで統計に使えます）</label>
+    <textarea id="buyReason">${esc(w.reason||"")}</textarea>
+    <button class="btn" onclick="saveBuy('${id}')">記録する</button>
+    <p style="font-size:12px;color:var(--sub);margin-top:8px;">※クレカ払いの分は「クレカ引き落とし」のout予定で残高に反映される想定なので、ここでは残高をいじりません。</p>`);
+}
+function saveBuy(id){
+  const w=D.wants.find(x=>x.id===id);
+  w.status="bought";
+  w.boughtDate=document.getElementById("buyDate").value||todayStr();
+  w.boughtPrice=document.getElementById("buyPrice").value?Number(document.getElementById("buyPrice").value):null;
+  w.boughtReason=document.getElementById("buyReason").value.trim();
+  save();closeModal();renderWants();
+}
+function delWant(id){if(confirm("削除しますか？")){D.wants=D.wants.filter(w=>w.id!==id);save();renderWants();}}
+
+/* ========== バックアップ ========== */
+function exportData(){
+  const blob=new Blob([JSON.stringify(D,null,2)],{type:"application/json"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="おかね管理バックアップ_"+todayStr()+".json";
+  a.click();
+}
+function importData(input){
+  const f=input.files[0]; if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{const d=JSON.parse(r.result);
+      if(!d.wants||!d.rules)throw 0;
+      if(confirm("今のデータを読み込んだ内容で置き換えます。よろしいですか？")){D=d;save();renderAll();alert("読み込みました");}
+    }catch(e){alert("ファイルを読み込めませんでした");}
+  };
+  r.readAsText(f); input.value="";
+}
+
+/* ========== 共通 ========== */
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function escAttr(s){return esc(s).replace(/^(?!https?:\/\/)/,"https://");}
+function openModal(html){document.getElementById("modalBox").innerHTML=html;document.getElementById("modal").classList.add("open");}
+function closeModal(){document.getElementById("modal").classList.remove("open");}
+function renderAll(){renderFlow();renderWants();}
+
+initLock();
+</script>
+</body>
+</html>
