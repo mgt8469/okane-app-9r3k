@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>おかね管理 v0.3</title>
+<title>おかね管理 v0.4</title>
 <style>
   :root{
     --bg:#f4f6f8; --card:#ffffff; --text:#1f2d3a; --sub:#7a8a99;
@@ -110,6 +110,17 @@
   .dep:last-child{border-bottom:none;}
   .dep input[type=checkbox]{width:20px; height:20px; margin:0; flex-shrink:0; accent-color:var(--accent);}
   .dep .done{color:var(--accent);}
+
+  /* ---- chart / calendar ---- */
+  .btn:disabled{opacity:.4;}
+  .calGrid{display:grid; grid-template-columns:repeat(7,1fr); gap:2px;}
+  .calCell{min-height:52px; background:var(--bg); border-radius:6px; padding:3px 2px 4px;
+    font-size:9px; text-align:center; overflow:hidden;}
+  .calCell .d{font-size:11px; font-weight:600; margin-bottom:1px;}
+  .calCell.today{outline:2px solid var(--accent);}
+  .calIn{color:var(--in); font-weight:600;}
+  .calOut{color:var(--out); font-weight:600;}
+  .calBal{color:var(--sub); border-top:1px dashed var(--line); margin-top:1px; padding-top:1px;}
   .want .meta a{color:var(--accent);}
   .want .actions{margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;}
   .price{color:var(--accent); font-weight:600; font-size:13px;}
@@ -145,7 +156,7 @@
   <div class="pad" id="pad"></div>
 </div>
 
-<header><h1 id="pageTitle">💰 おかね管理 <span style="font-size:12px;color:var(--sub);">v0.3</span></h1></header>
+<header><h1 id="pageTitle">💰 おかね管理 <span style="font-size:12px;color:var(--sub);">v0.4</span></h1></header>
 
 <div class="balanceCard" id="balCard">
   <div class="label">今日時点の予測残高</div>
@@ -234,6 +245,18 @@
   <div class="card"><h3>✅ 購入済み（記録） <span class="sumTag" id="sumBought"></span></h3><div id="wantsBought"></div></div>
 </section>
 
+<!-- ===== 残高推移 ===== -->
+<section id="sec-chart">
+  <div class="card">
+    <h3>📈 残高の推移（予測）</h3>
+    <div class="seg" id="chartSeg">
+      <button class="sel" data-v="graph">📈 グラフ</button>
+      <button data-v="cal">🗓 カレンダー</button>
+    </div>
+    <div id="chartArea"></div>
+  </div>
+</section>
+
 <!-- ===== 貯金目標 ===== -->
 <section id="sec-save">
   <div class="card">
@@ -268,7 +291,7 @@
     <p style="font-size:13px; line-height:1.8; margin:0;">
       1. 「予定」タブで<b>現在残高（起点）</b>を設定<br>
       2. 給料やクレカ引き落としを<b>繰り返し予定</b>で登録（毎月◯日）<br>
-      3. タイムラインで<b>未来の残高</b>を確認。金額が変わる月は予定をタップして「この回だけ変更」<br>
+      3. タイムラインで<b>未来の残高</b>を確認。金額が変わる月は予定をタップして「この回だけ変更」。「推移」タブでグラフ／カレンダーでも見られる<br>
       4. 「欲しい」タブに思いつきをメモ →余裕を見て<b>時期を決定</b>→買ったら<b>購入記録</b>（理由と値段が統計として残る）<br>
       5. 「貯金」タブで<b>目標</b>（何のため・いくら・いつまで）を作成 →「＋積立を追加」で貯金する日と額を登録（残高予測に自動反映）→実際に貯金できたら<b>チェック</b>で進捗が貯まる
     </p>
@@ -277,6 +300,7 @@
 
 <nav>
   <button class="active" data-sec="flow"><span class="ico">📅</span>予定</button>
+  <button data-sec="chart"><span class="ico">📈</span>推移</button>
   <button data-sec="wants"><span class="ico">🛍</span>欲しい</button>
   <button data-sec="save"><span class="ico">🐷</span>貯金</button>
   <button data-sec="settings"><span class="ico">⚙️</span>設定</button>
@@ -673,6 +697,90 @@ function saveBuy(id){
 }
 function delWant(id){if(confirm("削除しますか？")){D.wants=D.wants.filter(w=>w.id!==id);save();renderWants();}}
 
+/* ========== 残高推移ビュー ========== */
+let calOffset=0;
+function cyen(n){
+  const a=Math.abs(n);
+  if(a>=10000)return (Math.round(n/1000)/10)+"万";
+  return n.toLocaleString();
+}
+function renderChart(){
+  const area=document.getElementById("chartArea");
+  if(!D.start){area.innerHTML='<div class="empty">まず「予定」タブで現在残高（起点）を設定してください</div>';return;}
+  area.innerHTML=segVal("chartSeg")==="graph"?graphSvg():calHtml();
+}
+function graphSvg(){
+  const occ=occurrences(),today=todayStr();
+  let bal=D.start.amount;
+  occ.forEach(o=>{if(o.date<=today)bal=o.balance;});
+  const end=new Date();end.setMonth(end.getMonth()+3);
+  const pts=[{t:new Date(today+"T00:00").getTime(),b:bal}];
+  occ.filter(o=>o.date>today).forEach(o=>pts.push({t:new Date(o.date+"T00:00").getTime(),b:o.balance}));
+  pts.push({t:end.getTime(),b:pts[pts.length-1].b});
+  const W=340,H=215,L=8,R=8,T=22,B=26;
+  const t0=pts[0].t,t1=end.getTime();
+  const bs=pts.map(p=>p.b);
+  let ymin=Math.min(0,...bs),ymax=Math.max(...bs,1);
+  const pad=(ymax-ymin)*0.08||1;ymax+=pad;if(ymin<0)ymin-=pad;
+  const X=t=>L+(t-t0)/(t1-t0)*(W-L-R);
+  const Y=b=>T+(1-(b-ymin)/(ymax-ymin))*(H-T-B);
+  let d="M"+X(pts[0].t)+","+Y(pts[0].b);
+  for(let i=1;i<pts.length;i++)d+=" H"+X(pts[i].t)+" V"+Y(pts[i].b);
+  let grid="";
+  const gm=new Date(pts[0].t);gm.setDate(1);gm.setMonth(gm.getMonth()+1);
+  while(gm.getTime()<t1){
+    const x=X(gm.getTime());
+    grid+=`<line x1="${x}" y1="${T}" x2="${x}" y2="${H-B}" stroke="var(--line)" stroke-dasharray="3,3"/>`+
+          `<text x="${x+3}" y="${H-B+14}" font-size="10" fill="var(--sub)">${gm.getMonth()+1}月</text>`;
+    gm.setMonth(gm.getMonth()+1);
+  }
+  const zero=ymin<0?`<line x1="${L}" y1="${Y(0)}" x2="${W-R}" y2="${Y(0)}" stroke="#d4645c" stroke-width="1" stroke-dasharray="4,3"/>`:"";
+  const minB=Math.min(...bs),minP=pts.find(p=>p.b===minB);
+  const endB=pts[pts.length-1].b;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;">
+    ${grid}${zero}
+    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2"/>
+    <circle cx="${X(minP.t)}" cy="${Y(minB)}" r="3.5" fill="${minB<0?"#d4645c":"var(--accent)"}"/>
+    <text x="${Math.min(Math.max(X(minP.t)-20,L),W-90)}" y="${Math.min(Y(minB)+16,H-B-2)}" font-size="10" fill="${minB<0?"#d4645c":"var(--sub)"}">最低 ${cyen(minB)}</text>
+    <text x="${L}" y="${T-8}" font-size="10" fill="var(--sub)">今日 ${cyen(bal)}</text>
+    <text x="${W-R}" y="${T-8}" font-size="10" fill="var(--sub)" text-anchor="end">3ヶ月後 ${cyen(endB)}</text>
+  </svg>
+  <p style="font-size:11px;color:var(--sub);margin:4px 0 0;">今日から3ヶ月先までの予測残高。谷が一番きつい時期${minB<0?"。<b style='color:#d4645c;'>赤点線より下はマイナス（要注意！）</b>":"です"}。</p>`;
+}
+function calHtml(){
+  const base=new Date();base.setDate(1);base.setMonth(base.getMonth()+calOffset);
+  const y=base.getFullYear(),m=base.getMonth();
+  const occ=occurrences();
+  const map={};
+  occ.forEach(o=>{
+    const e=map[o.date]||(map[o.date]={in:0,out:0,bal:null});
+    e[o.type]+=o.amount;e.bal=o.balance;
+  });
+  const startDow=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate();
+  const today=todayStr();
+  let cells="";
+  for(let i=0;i<startDow;i++)cells+="<div></div>";
+  for(let dd=1;dd<=days;dd++){
+    const ds=y+"-"+String(m+1).padStart(2,"0")+"-"+String(dd).padStart(2,"0");
+    const e=map[ds];
+    cells+=`<div class="calCell ${ds===today?"today":""}">
+      <div class="d">${dd}</div>
+      ${e&&e.in?`<div class="calIn">+${cyen(e.in)}</div>`:""}
+      ${e&&e.out?`<div class="calOut">−${cyen(e.out)}</div>`:""}
+      ${e?`<div class="calBal">${cyen(e.bal)}</div>`:""}
+    </div>`;
+  }
+  return `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+      <button class="btn small sub" onclick="calNav(-1)" ${calOffset<=0?"disabled":""}>◀ 前月</button>
+      <b>${y}年${m+1}月</b>
+      <button class="btn small sub" onclick="calNav(1)" ${calOffset>=3?"disabled":""}>次月 ▶</button>
+    </div>
+    <div class="calGrid">${"日月火水木金土".split("").map(w=>`<div style="text-align:center;font-size:10px;color:var(--sub);">${w}</div>`).join("")}${cells}</div>
+    <p style="font-size:11px;color:var(--sub);margin:8px 0 0;">上段: その日の入金(+)と出金(−)　下段: その日終わり時点の予測残高</p>`;
+}
+function calNav(dir){calOffset=Math.min(3,Math.max(0,calOffset+dir));renderChart();}
+document.getElementById("chartSeg").addEventListener("click",e=>{if(e.target.tagName==="BUTTON")renderChart();});
+
 /* ========== 貯金目標 ========== */
 function addGoal(){
   const name=document.getElementById("goalName").value.trim();
@@ -807,7 +915,7 @@ function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&l
 function escAttr(s){return esc(s).replace(/^(?!https?:\/\/)/,"https://");}
 function openModal(html){document.getElementById("modalBox").innerHTML=html;document.getElementById("modal").classList.add("open");}
 function closeModal(){document.getElementById("modal").classList.remove("open");}
-function renderAll(){renderFlow();renderWants();renderGoals();}
+function renderAll(){renderFlow();renderWants();renderGoals();renderChart();}
 
 initLock();
 </script>
