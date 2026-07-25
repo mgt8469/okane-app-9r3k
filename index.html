@@ -858,14 +858,14 @@ function planAt(g,dateStr){
   if(t>=t1)return g.target;
   return g.target*(t-t0)/(t1-t0);
 }
-function goalTrackerSvg(g,recs){
+function goalTrackerSvg(g,pts){
   const W=340,H=170,L=8,R=8,T=18,B=24;
   const t0=new Date(goalStart(g)+"T00:00").getTime();
   let t1;
   if(g.deadline)t1=new Date(g.deadline+"T00:00").getTime();
-  else t1=recs.length?new Date(recs[recs.length-1].date+"T00:00").getTime():t0+86400000*30;
+  else t1=pts.length?new Date(pts[pts.length-1].date+"T00:00").getTime():t0+86400000*30;
   if(t1<=t0)t1=t0+86400000*30;
-  const maxRec=recs.reduce((a,r)=>Math.max(a,r.amount),0);
+  const maxRec=pts.reduce((a,r)=>Math.max(a,r.amount),0);
   const ymax=Math.max(g.target,maxRec,1)*1.05;
   const X=t=>L+(Math.min(Math.max(t,t0),t1)-t0)/(t1-t0)*(W-L-R);
   const Y=v=>T+(1-v/ymax)*(H-T-B);
@@ -873,11 +873,11 @@ function goalTrackerSvg(g,recs){
   let planLine="";
   if(g.deadline)planLine=`<line x1="${X(t0)}" y1="${Y(0)}" x2="${X(t1)}" y2="${Y(g.target)}" stroke="var(--sub)" stroke-width="1.5" stroke-dasharray="5,4"/>`;
   let act="";
-  if(recs.length){
-    let d="M"+X(new Date(recs[0].date+"T00:00").getTime())+","+Y(recs[0].amount);
-    for(let i=1;i<recs.length;i++)d+=" L"+X(new Date(recs[i].date+"T00:00").getTime())+","+Y(recs[i].amount);
+  if(pts.length){
+    let d="M"+X(new Date(pts[0].date+"T00:00").getTime())+","+Y(pts[0].amount);
+    for(let i=1;i<pts.length;i++)d+=" L"+X(new Date(pts[i].date+"T00:00").getTime())+","+Y(pts[i].amount);
     act=`<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2"/>`+
-      recs.map(r=>`<circle cx="${X(new Date(r.date+"T00:00").getTime())}" cy="${Y(r.amount)}" r="3" fill="var(--accent)"/>`).join("");
+      pts.map(r=>`<circle cx="${X(new Date(r.date+"T00:00").getTime())}" cy="${Y(r.amount)}" r="3.5" fill="var(--accent)"/>`).join("");
   }
   const tn=new Date(todayStr()+"T00:00").getTime();
   let today="";
@@ -894,23 +894,26 @@ function goalTrackerSvg(g,recs){
 }
 function trackerHtml(g){
   const recs=(g.records||[]).slice().sort((a,b)=>a.date.localeCompare(b.date));
+  const saved=(g.deposits||[]).filter(d=>d.done).reduce((a,b)=>a+b.amount,0);
+  let pts=recs.map(r=>({date:r.date,amount:r.amount}));
+  const synthetic=pts.length===0;
+  if(synthetic)pts=[{date:todayStr(),amount:saved}];
+  const last=pts[pts.length-1];
   let verdict;
-  if(g.deadline&&recs.length){
-    const last=recs[recs.length-1];
+  if(synthetic&&saved===0){
+    verdict=`<div class="trkVerdict trkNeutral">まだ実績ゼロ。ここからスタート。積立にチェック、または「＋今の残高を記録」で緑の線が伸びます。</div>`;
+  }else if(g.deadline){
     const diff=Math.round(last.amount-planAt(g,last.date));
     if(diff>=0)verdict=`<div class="trkVerdict trkOk">順調 ✓　${fmtD(last.date)}時点で計画より <b>+${yen(diff)}</b> 先行。この調子で大丈夫。</div>`;
     else verdict=`<div class="trkVerdict trkBehind">あと少し　${fmtD(last.date)}時点で計画より <b>${yen(diff)}</b> 不足。焦らず、次の給料日かボーナスで取り戻せる範囲。</div>`;
-  }else if(recs.length){
-    const last=recs[recs.length-1];
+  }else{
     const pct=Math.min(100,Math.round(last.amount/g.target*100));
     verdict=`<div class="trkVerdict trkNeutral">現在 ${yen(last.amount)} / ${yen(g.target)}（${pct}%）　※期限を設定すると計画ラインと比べられます</div>`;
-  }else{
-    verdict=`<div class="trkVerdict trkNeutral">「＋今の残高を記録」で計画ラインと比べられます</div>`;
   }
   const recList=recs.map(r=>`<div class="recRow"><span style="flex:1;">${fmtD(r.date)}　${yen(r.amount)}</span><button class="editbtn" onclick="editRecord('${g.id}','${r.id}')">✎</button><button class="xbtn" onclick="delRecord('${g.id}','${r.id}')">✕</button></div>`).join("");
-  return `<details style="margin-top:8px;"><summary>📊 計画 vs 実績（トラッカー）</summary>
+  return `<details open style="margin-top:8px;"><summary>📊 計画 vs 実績（トラッカー）</summary>
     <div class="trkWrap">
-      ${goalTrackerSvg(g,recs)}
+      ${goalTrackerSvg(g,pts)}
       ${verdict}
       <button class="btn small" onclick="addRecord('${g.id}')">＋ 今の残高を記録</button>
       ${recList?`<div style="margin-top:6px;">${recList}</div>`:""}
