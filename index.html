@@ -105,6 +105,10 @@
   .goal{padding:12px 0; border-bottom:1px solid var(--line);}
   .goal:last-child{border-bottom:none;}
   .goal .gname{font-weight:600; font-size:15px;}
+  .goalCard{padding:16px;}
+  .goalCard .gname{font-weight:700; font-size:17px;}
+  .gtop{display:flex; justify-content:space-between; align-items:baseline; gap:10px; margin-bottom:8px;}
+  .gtarget{font-size:15px; font-weight:700; color:var(--accent); white-space:nowrap; flex-shrink:0;}
   .gmeta{font-size:12px; color:var(--sub); margin-top:2px; line-height:1.6;}
   .dep{display:flex; align-items:center; gap:8px; padding:6px 0; font-size:13px; border-bottom:1px dashed var(--line);}
   .dep:last-child{border-bottom:none;}
@@ -278,7 +282,8 @@
     </div>
     <button class="btn" onclick="addGoal()">目標を立てる</button>
   </div>
-  <div class="card"><h3>🐷 貯金目標 <span class="sumTag" id="sumGoals"></span></h3><div id="goalList"></div></div>
+  <h3 style="font-size:14px; color:var(--sub); font-weight:600; margin:6px 2px 10px;">🐷 貯金目標 <span class="sumTag" id="sumGoals"></span></h3>
+  <div id="goalList"></div>
 </section>
 
 <!-- ===== 設定 ===== -->
@@ -803,7 +808,7 @@ function addGoal(){
   ["goalName","goalTarget","goalDeadline"].forEach(i=>document.getElementById(i).value="");
   renderAll();
 }
-function goalHtml(g){
+function goalHtml(g,pinned){
   const deps=(g.deposits||[]).slice().sort((a,b)=>a.date.localeCompare(b.date));
   const saved=deps.filter(d=>d.done).reduce((a,b)=>a+b.amount,0);
   const planned=deps.filter(d=>!d.done).reduce((a,b)=>a+b.amount,0);
@@ -826,13 +831,16 @@ function goalHtml(g){
       <button class="editbtn" onclick="editDep('${g.id}','${dp.id}')">✎</button>
       <button class="xbtn" onclick="delDep('${g.id}','${dp.id}')">✕</button>
     </div>`).join("");
-  return `<div class="goal">
-    <div class="gname">${saved>=g.target?"🎉 ":""}${esc(g.name)}</div>
+  return `<div class="card goalCard">
+    <div class="gtop">
+      <div class="gname">${pinned?'<span class="badge">📌 最優先</span> ':""}${saved>=g.target?"🎉 ":""}${esc(g.name)}</div>
+      <div class="gtarget">目標 ${yen(g.target)}</div>
+    </div>
     <div class="pbarWrap"><div class="pbar" style="width:${pct}%;"></div></div>
-    <div class="gmeta">${yen(saved)} / ${yen(g.target)}（${pct}%）${sub.length?"<br>"+sub.join("・"):""}</div>
-    ${depHtml?`<div style="margin-top:6px;">${depHtml}</div>`:""}
+    <div class="gmeta">貯まった ${yen(saved)}（${pct}%）${sub.length?"<br>"+sub.join("・"):""}</div>
     ${trackerHtml(g)}
-    <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">
+    ${depHtml?`<details style="margin-top:8px;"><summary>積立の予定・チェック（${deps.length}件）</summary><div style="margin-top:6px;">${depHtml}</div></details>`:""}
+    <div style="margin-top:10px; display:flex; gap:6px; flex-wrap:wrap;">
       <button class="btn small" onclick="addDep('${g.id}')">＋ 積立を追加</button>
       <button class="btn small sub" onclick="editGoal('${g.id}')">✎ 編集</button>
       <button class="btn small danger" onclick="delGoal('${g.id}')">削除</button>
@@ -840,7 +848,21 @@ function goalHtml(g){
 }
 function renderGoals(){
   const el=document.getElementById("goalList");
-  el.innerHTML=D.goals.length?D.goals.map(goalHtml).join(""):'<div class="empty">「何のため・いくら・いつまで」を上から登録</div>';
+  const goals=D.goals.slice();
+  let pinnedId=null;
+  if(goals.length){
+    const maxT=Math.max(...goals.map(g=>g.target||0));
+    const pin=goals.find(g=>(g.target||0)===maxT);
+    pinnedId=pin?pin.id:null;
+    goals.sort((a,b)=>{
+      if(a.id===pinnedId)return -1;
+      if(b.id===pinnedId)return 1;
+      const ad=a.deadline||"9999-12-31",bd=b.deadline||"9999-12-31";
+      if(ad!==bd)return ad.localeCompare(bd);
+      return (b.target||0)-(a.target||0);
+    });
+  }
+  el.innerHTML=goals.length?goals.map(g=>goalHtml(g,g.id===pinnedId)).join(""):'<div class="empty">「何のため・いくら・いつまで」を上から登録</div>';
   const total=D.goals.reduce((a,g)=>a+(g.deposits||[]).filter(d=>d.done).reduce((x,y)=>x+y.amount,0),0);
   document.getElementById("sumGoals").textContent=total?"（貯金総額 "+yen(total)+"）":"";
 }
@@ -911,7 +933,7 @@ function trackerHtml(g){
     verdict=`<div class="trkVerdict trkNeutral">現在 ${yen(last.amount)} / ${yen(g.target)}（${pct}%）　※期限を設定すると計画ラインと比べられます</div>`;
   }
   const recList=recs.map(r=>`<div class="recRow"><span style="flex:1;">${fmtD(r.date)}　${yen(r.amount)}</span><button class="editbtn" onclick="editRecord('${g.id}','${r.id}')">✎</button><button class="xbtn" onclick="delRecord('${g.id}','${r.id}')">✕</button></div>`).join("");
-  return `<details open style="margin-top:8px;"><summary>📊 計画 vs 実績（トラッカー）</summary>
+  return `<details style="margin-top:8px;"><summary>📊 グラフを見る（計画 vs 実績）</summary>
     <div class="trkWrap">
       ${goalTrackerSvg(g,pts)}
       ${verdict}
