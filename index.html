@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>おかね管理 v0.4</title>
+<title>おかね管理 v0.5</title>
 <style>
   :root{
     --bg:#f4f6f8; --card:#ffffff; --text:#1f2d3a; --sub:#7a8a99;
@@ -111,6 +111,16 @@
   .dep input[type=checkbox]{width:20px; height:20px; margin:0; flex-shrink:0; accent-color:var(--accent);}
   .dep .done{color:var(--accent);}
 
+  /* ---- tracker (計画 vs 実績) ---- */
+  .trkWrap{padding-top:8px;}
+  .trkVerdict{font-size:12px; border-radius:8px; padding:8px 10px; margin:6px 0; line-height:1.5;}
+  .trkOk{background:var(--accent-light); color:var(--accent);}
+  .trkBehind{background:#fdf2e3; color:#b8791f;}
+  .trkNeutral{background:var(--bg); color:var(--sub);}
+  .trkLegend{display:flex; gap:14px; font-size:10px; color:var(--sub); margin-top:2px; flex-wrap:wrap;}
+  .recRow{display:flex; align-items:center; gap:8px; padding:5px 0; border-bottom:1px dashed var(--line); font-size:13px;}
+  .recRow:last-child{border-bottom:none;}
+
   /* ---- chart / calendar ---- */
   .btn:disabled{opacity:.4;}
   .calGrid{display:grid; grid-template-columns:repeat(7,1fr); gap:2px;}
@@ -156,7 +166,7 @@
   <div class="pad" id="pad"></div>
 </div>
 
-<header><h1 id="pageTitle">💰 おかね管理 <span style="font-size:12px;color:var(--sub);">v0.4</span></h1></header>
+<header><h1 id="pageTitle">💰 おかね管理 <span style="font-size:12px;color:var(--sub);">v0.5</span></h1></header>
 
 <div class="balanceCard" id="balCard">
   <div class="label">今日時点の予測残高</div>
@@ -293,7 +303,8 @@
       2. 給料やクレカ引き落としを<b>繰り返し予定</b>で登録（毎月◯日）<br>
       3. タイムラインで<b>未来の残高</b>を確認。金額が変わる月は予定をタップして「この回だけ変更」。「推移」タブでグラフ／カレンダーでも見られる<br>
       4. 「欲しい」タブに思いつきをメモ →余裕を見て<b>時期を決定</b>→買ったら<b>購入記録</b>（理由と値段が統計として残る）<br>
-      5. 「貯金」タブで<b>目標</b>（何のため・いくら・いつまで）を作成 →「＋積立を追加」で貯金する日と額を登録（残高予測に自動反映）→実際に貯金できたら<b>チェック</b>で進捗が貯まる
+      5. 「貯金」タブで<b>目標</b>（何のため・いくら・いつまで）を作成 →「＋積立を追加」で貯金する日と額を登録（残高予測に自動反映）→実際に貯金できたら<b>チェック</b>で進捗が貯まる<br>
+      6. 各目標の<b>「📊 計画 vs 実績」</b>を開き<b>「＋今の残高を記録」</b>→計画ライン（作成日→期限で目標額まで）に実績を重ね、<b>先行／不足</b>が一目で分かる
     </p>
   </div>
 </section>
@@ -787,7 +798,7 @@ function addGoal(){
   const target=Number(document.getElementById("goalTarget").value);
   const deadline=document.getElementById("goalDeadline").value;
   if(!name||!target){alert("「何のため」と目標額を入力してください");return;}
-  D.goals.push({id:uid(),name,target,deadline:deadline||null,deposits:[],createdAt:todayStr()});
+  D.goals.push({id:uid(),name,target,deadline:deadline||null,deposits:[],records:[],createdAt:todayStr()});
   save();
   ["goalName","goalTarget","goalDeadline"].forEach(i=>document.getElementById(i).value="");
   renderAll();
@@ -820,6 +831,7 @@ function goalHtml(g){
     <div class="pbarWrap"><div class="pbar" style="width:${pct}%;"></div></div>
     <div class="gmeta">${yen(saved)} / ${yen(g.target)}（${pct}%）${sub.length?"<br>"+sub.join("・"):""}</div>
     ${depHtml?`<div style="margin-top:6px;">${depHtml}</div>`:""}
+    ${trackerHtml(g)}
     <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">
       <button class="btn small" onclick="addDep('${g.id}')">＋ 積立を追加</button>
       <button class="btn small sub" onclick="editGoal('${g.id}')">✎ 編集</button>
@@ -832,6 +844,113 @@ function renderGoals(){
   const total=D.goals.reduce((a,g)=>a+(g.deposits||[]).filter(d=>d.done).reduce((x,y)=>x+y.amount,0),0);
   document.getElementById("sumGoals").textContent=total?"（貯金総額 "+yen(total)+"）":"";
 }
+
+/* ---- 計画 vs 実績 トラッカー ---- */
+function goalStart(g){return g.createdAt||todayStr();}
+function fmtShort(s){const d=new Date(s+"T00:00");return (d.getFullYear()%100)+"/"+(d.getMonth()+1);}
+function planAt(g,dateStr){
+  if(!g.deadline)return null;
+  const t=new Date(dateStr+"T00:00").getTime();
+  const t0=new Date(goalStart(g)+"T00:00").getTime();
+  const t1=new Date(g.deadline+"T00:00").getTime();
+  if(t1<=t0)return g.target;
+  if(t<=t0)return 0;
+  if(t>=t1)return g.target;
+  return g.target*(t-t0)/(t1-t0);
+}
+function goalTrackerSvg(g,recs){
+  const W=340,H=170,L=8,R=8,T=18,B=24;
+  const t0=new Date(goalStart(g)+"T00:00").getTime();
+  let t1;
+  if(g.deadline)t1=new Date(g.deadline+"T00:00").getTime();
+  else t1=recs.length?new Date(recs[recs.length-1].date+"T00:00").getTime():t0+86400000*30;
+  if(t1<=t0)t1=t0+86400000*30;
+  const maxRec=recs.reduce((a,r)=>Math.max(a,r.amount),0);
+  const ymax=Math.max(g.target,maxRec,1)*1.05;
+  const X=t=>L+(Math.min(Math.max(t,t0),t1)-t0)/(t1-t0)*(W-L-R);
+  const Y=v=>T+(1-v/ymax)*(H-T-B);
+  const tgtLine=`<line x1="${L}" y1="${Y(g.target)}" x2="${W-R}" y2="${Y(g.target)}" stroke="#d4645c" stroke-width="1" stroke-dasharray="4,3"/><text x="${W-R}" y="${Y(g.target)-4}" font-size="10" fill="#d4645c" text-anchor="end">目標 ${cyen(g.target)}</text>`;
+  let planLine="";
+  if(g.deadline)planLine=`<line x1="${X(t0)}" y1="${Y(0)}" x2="${X(t1)}" y2="${Y(g.target)}" stroke="var(--sub)" stroke-width="1.5" stroke-dasharray="5,4"/>`;
+  let act="";
+  if(recs.length){
+    let d="M"+X(new Date(recs[0].date+"T00:00").getTime())+","+Y(recs[0].amount);
+    for(let i=1;i<recs.length;i++)d+=" L"+X(new Date(recs[i].date+"T00:00").getTime())+","+Y(recs[i].amount);
+    act=`<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2"/>`+
+      recs.map(r=>`<circle cx="${X(new Date(r.date+"T00:00").getTime())}" cy="${Y(r.amount)}" r="3" fill="var(--accent)"/>`).join("");
+  }
+  const tn=new Date(todayStr()+"T00:00").getTime();
+  let today="";
+  if(tn>=t0&&tn<=t1)today=`<line x1="${X(tn)}" y1="${T}" x2="${X(tn)}" y2="${H-B}" stroke="var(--line)"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;">${today}${tgtLine}${planLine}${act}
+    <text x="${L}" y="${H-B+13}" font-size="9" fill="var(--sub)">${fmtShort(goalStart(g))}</text>
+    ${g.deadline?`<text x="${W-R}" y="${H-B+13}" font-size="9" fill="var(--sub)" text-anchor="end">期限 ${fmtShort(g.deadline)}</text>`:""}
+  </svg>
+  <div class="trkLegend">
+    <span style="color:var(--accent);">― 実績</span>
+    <span>┈ 計画</span>
+    <span style="color:#d4645c;">┈ 目標</span>
+  </div>`;
+}
+function trackerHtml(g){
+  const recs=(g.records||[]).slice().sort((a,b)=>a.date.localeCompare(b.date));
+  let verdict;
+  if(g.deadline&&recs.length){
+    const last=recs[recs.length-1];
+    const diff=Math.round(last.amount-planAt(g,last.date));
+    if(diff>=0)verdict=`<div class="trkVerdict trkOk">順調 ✓　${fmtD(last.date)}時点で計画より <b>+${yen(diff)}</b> 先行。この調子で大丈夫。</div>`;
+    else verdict=`<div class="trkVerdict trkBehind">あと少し　${fmtD(last.date)}時点で計画より <b>${yen(diff)}</b> 不足。焦らず、次の給料日かボーナスで取り戻せる範囲。</div>`;
+  }else if(recs.length){
+    const last=recs[recs.length-1];
+    const pct=Math.min(100,Math.round(last.amount/g.target*100));
+    verdict=`<div class="trkVerdict trkNeutral">現在 ${yen(last.amount)} / ${yen(g.target)}（${pct}%）　※期限を設定すると計画ラインと比べられます</div>`;
+  }else{
+    verdict=`<div class="trkVerdict trkNeutral">「＋今の残高を記録」で計画ラインと比べられます</div>`;
+  }
+  const recList=recs.map(r=>`<div class="recRow"><span style="flex:1;">${fmtD(r.date)}　${yen(r.amount)}</span><button class="editbtn" onclick="editRecord('${g.id}','${r.id}')">✎</button><button class="xbtn" onclick="delRecord('${g.id}','${r.id}')">✕</button></div>`).join("");
+  return `<details style="margin-top:8px;"><summary>📊 計画 vs 実績（トラッカー）</summary>
+    <div class="trkWrap">
+      ${goalTrackerSvg(g,recs)}
+      ${verdict}
+      <button class="btn small" onclick="addRecord('${g.id}')">＋ 今の残高を記録</button>
+      ${recList?`<div style="margin-top:6px;">${recList}</div>`:""}
+    </div></details>`;
+}
+function addRecord(gid){
+  openModal(`<h3>今の残高を記録</h3>
+    <label>日付</label><input id="recDate" type="date" value="${todayStr()}">
+    <label>この目標の今の貯金額（円）</label><input id="recAmt" type="number" inputmode="numeric">
+    <button class="btn" onclick="saveRecord('${gid}')">記録する</button>
+    <p style="font-size:12px;color:var(--sub);margin-top:8px;">計画ラインと重ねて、先行/不足が分かります。</p>`);
+}
+function saveRecord(gid){
+  const g=D.goals.find(x=>x.id===gid);
+  const date=document.getElementById("recDate").value;
+  const v=document.getElementById("recAmt").value;
+  if(!date||v===""||isNaN(Number(v))){alert("日付と金額を入力してください");return;}
+  g.records=g.records||[];
+  g.records.push({id:uid(),date,amount:Number(v)});
+  save();closeModal();renderAll();
+}
+function editRecord(gid,rid){
+  const g=D.goals.find(x=>x.id===gid);const r=(g.records||[]).find(x=>x.id===rid);if(!r)return;
+  openModal(`<h3>記録を編集</h3>
+    <label>日付</label><input id="recDate" type="date" value="${r.date}">
+    <label>金額（円）</label><input id="recAmt" type="number" inputmode="numeric" value="${r.amount}">
+    <button class="btn" onclick="saveEditRecord('${gid}','${rid}')">保存</button>
+    <div style="height:8px;"></div>
+    <button class="btn danger" onclick="delRecord2('${gid}','${rid}')">この記録を削除</button>`);
+}
+function saveEditRecord(gid,rid){
+  const g=D.goals.find(x=>x.id===gid);const r=g.records.find(x=>x.id===rid);
+  const date=document.getElementById("recDate").value;
+  const v=document.getElementById("recAmt").value;
+  if(!date||v===""||isNaN(Number(v))){alert("日付と金額を入力してください");return;}
+  r.date=date;r.amount=Number(v);save();closeModal();renderAll();
+}
+function delRecord(gid,rid){if(confirm("この記録を削除しますか？")){const g=D.goals.find(x=>x.id===gid);g.records=(g.records||[]).filter(r=>r.id!==rid);save();renderAll();}}
+function delRecord2(gid,rid){if(confirm("この記録を削除しますか？")){const g=D.goals.find(x=>x.id===gid);g.records=(g.records||[]).filter(r=>r.id!==rid);save();closeModal();renderAll();}}
+
 function addDep(gid){
   openModal(`<h3>積立を追加</h3>
     <label>日付（いつ貯金する？）</label><input id="dpDate" type="date" value="${todayStr()}">
