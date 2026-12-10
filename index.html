@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>おかね管理 v0.7</title>
+<title>おかね管理 v0.8</title>
 <style>
   :root{
     --bg:#f4f6f8; --card:#ffffff; --text:#1f2d3a; --sub:#7a8a99;
@@ -170,7 +170,7 @@
   <div class="pad" id="pad"></div>
 </div>
 
-<header><h1 id="pageTitle">💰 おかね管理 <span style="font-size:12px;color:var(--sub);">v0.7</span></h1></header>
+<header><h1 id="pageTitle">💰 おかね管理 <span style="font-size:12px;color:var(--sub);">v0.8</span></h1></header>
 
 <div class="balanceCard" id="balCard">
   <div class="label">今日時点の予測残高</div>
@@ -181,7 +181,7 @@
 <!-- ===== in/out予定 ===== -->
 <section id="sec-flow" class="active">
   <div class="card">
-    <h3>📅 これからの予定（3ヶ月先まで・残高つき）</h3>
+    <h3>📅 予定と履歴（3ヶ月先まで・残高つき）</h3>
     <div id="timeline"></div>
   </div>
 
@@ -262,7 +262,7 @@
 <!-- ===== 残高推移 ===== -->
 <section id="sec-chart">
   <div class="card">
-    <h3>📈 残高の推移（予測）</h3>
+    <h3>📈 残高の推移（過去〜予測）</h3>
     <div class="seg" id="chartSeg">
       <button class="sel" data-v="graph">📈 グラフ</button>
       <button data-v="cal">🗓 カレンダー</button>
@@ -479,6 +479,32 @@ function occurrences(){
   list.forEach(o=>{bal+=o.type==="in"?o.amount:-o.amount;o.balance=bal;});
   return list;
 }
+function tlRow(o){
+  const sign=o.type==="in"?"+":"−";
+  const tap=o.ruleId?`onclick="editOcc('${o.okey}','${o.ruleId}','${o.date}')"`
+           :o.depId?`onclick="editDep('${o.goalId}','${o.depId}')"`
+                    :`onclick="editSingle('${o.singleId}')"`;
+  return `<div class="tl-item" ${tap} style="cursor:pointer;">
+    <div class="tl-date">${fmtD(o.date)}</div>
+    <div class="tl-name">${esc(o.name)}${o.overridden?'<span class="badge">調整済</span>':""}${o.singleId?'<span class="badge">単発</span>':""}</div>
+    <div class="tl-amt ${o.type}">${sign}${yen(o.amount)}</div>
+    <div class="tl-bal">→${yen(o.balance)}</div>
+  </div>`;
+}
+function tlList(arr){
+  const nowY=new Date().getFullYear();
+  let html="",lastMonth="";
+  arr.forEach(o=>{
+    const m=o.date.slice(0,7);
+    if(m!==lastMonth){
+      lastMonth=m;
+      const y=Number(m.slice(0,4)),mm=Number(m.slice(5));
+      html+=`<div class="tl-month">${y!==nowY?y+"年":""}${mm}月</div>`;
+    }
+    html+=tlRow(o);
+  });
+  return html;
+}
 function renderFlow(){
   const tl=document.getElementById("timeline");
   if(!D.start){tl.innerHTML='<div class="empty">まず下の「現在残高（起点）を設定」から始めてください</div>';
@@ -491,26 +517,18 @@ function renderFlow(){
     occ.forEach(o=>{if(o.date<=today)todayBal=o.balance;});
     document.getElementById("todayBal").textContent=yen(todayBal);
     document.getElementById("balNote").textContent="起点: "+fmtD(D.start.date)+" "+yen(D.start.amount)+"（タイムラインの予定を反映）";
+    const past=occ.filter(o=>o.date<today).slice().reverse();
     const future=occ.filter(o=>o.date>=today);
-    if(!future.length){tl.innerHTML='<div class="empty">予定がありません。下から登録してみてください</div>';}
-    else{
-      let html="",lastMonth="";
-      future.forEach(o=>{
-        const m=o.date.slice(0,7);
-        if(m!==lastMonth){lastMonth=m;html+=`<div class="tl-month">${Number(m.slice(5))}月</div>`;}
-        const sign=o.type==="in"?"+":"−";
-        const tap=o.ruleId?`onclick="editOcc('${o.okey}','${o.ruleId}','${o.date}')" style="cursor:pointer;"`
-                 :o.depId?`onclick="editDep('${o.goalId}','${o.depId}')" style="cursor:pointer;"`
-                          :`onclick="editSingle('${o.singleId}')" style="cursor:pointer;"`;
-        html+=`<div class="tl-item" ${tap}>
-          <div class="tl-date">${fmtD(o.date)}</div>
-          <div class="tl-name">${esc(o.name)}${o.overridden?'<span class="badge">調整済</span>':""}${o.singleId?'<span class="badge">単発</span>':""}</div>
-          <div class="tl-amt ${o.type}">${sign}${yen(o.amount)}</div>
-          <div class="tl-bal">→${yen(o.balance)}</div>
-        </div>`;
-      });
-      tl.innerHTML=html;
+    let html="";
+    if(past.length){
+      html+=`<details class="pastBox"><summary>🕘 過去の記録（${past.length}件）— タップで修正できます</summary>
+        <div style="padding-top:6px;">${tlList(past)}
+        <p style="font-size:11px;color:var(--sub);margin:8px 0 0;">新しい順。金額を間違えた回はタップして直せます（起点より前は表示できません）。</p>
+        </div></details>`;
     }
+    if(!future.length){html+='<div class="empty">これからの予定がありません。下から登録してみてください</div>';}
+    else{html+=tlList(future);}
+    tl.innerHTML=html;
     document.getElementById("startDate").value=D.start.date;
     document.getElementById("startAmt").value=D.start.amount;
   }
@@ -740,25 +758,38 @@ function renderChart(){
   if(!D.start){area.innerHTML='<div class="empty">まず「予定」タブで現在残高（起点）を設定してください</div>';return;}
   area.innerHTML=segVal("chartSeg")==="graph"?graphSvg():calHtml();
 }
+let chartRange="all";
+function setRange(v){chartRange=v;renderChart();}
 function graphSvg(){
   const occ=occurrences(),today=todayStr();
-  let bal=D.start.amount;
-  occ.forEach(o=>{if(o.date<=today)bal=o.balance;});
+  const showPast=chartRange==="all"&&D.start.date<today;
   const end=new Date();end.setMonth(end.getMonth()+3);
-  const pts=[{t:new Date(today+"T00:00").getTime(),b:bal}];
-  occ.filter(o=>o.date>today).forEach(o=>pts.push({t:new Date(o.date+"T00:00").getTime(),b:o.balance}));
+  const from=showPast?D.start.date:today;
+  let base=D.start.amount;
+  occ.forEach(o=>{if(o.date<from)base=o.balance;});
+  let todayBal=D.start.amount;
+  occ.forEach(o=>{if(o.date<=today)todayBal=o.balance;});
+  const pts=[{t:new Date(from+"T00:00").getTime(),b:base}];
+  occ.filter(o=>o.date>=from).forEach(o=>pts.push({t:new Date(o.date+"T00:00").getTime(),b:o.balance}));
   pts.push({t:end.getTime(),b:pts[pts.length-1].b});
   const W=340,H=215,L=8,R=8,T=22,B=26;
   const t0=pts[0].t,t1=end.getTime();
   const bs=pts.map(p=>p.b);
   let ymin=Math.min(0,...bs),ymax=Math.max(...bs,1);
   const pad=(ymax-ymin)*0.08||1;ymax+=pad;if(ymin<0)ymin-=pad;
-  const X=t=>L+(t-t0)/(t1-t0)*(W-L-R);
-  const Y=b=>T+(1-(b-ymin)/(ymax-ymin))*(H-T-B);
-  let d="M"+X(pts[0].t)+","+Y(pts[0].b);
-  for(let i=1;i<pts.length;i++)d+=" H"+X(pts[i].t)+" V"+Y(pts[i].b);
+  const X=t=>L+(t-t0)/(t1-t0||1)*(W-L-R);
+  const Y=b=>T+(1-(b-ymin)/(ymax-ymin||1))*(H-T-B);
+  const step=ps=>{if(!ps.length)return"";let s="M"+X(ps[0].t)+","+Y(ps[0].b);for(let i=1;i<ps.length;i++)s+=" H"+X(ps[i].t)+" V"+Y(ps[i].b);return s;};
+  const tToday=new Date(today+"T00:00").getTime();
+  let k=-1;for(let i=0;i<pts.length;i++){if(pts[i].t<=tToday)k=i;}
+  let pastPts=[],futPts=pts;
+  if(showPast&&k>=0&&k<pts.length-1){
+    const edge={t:Math.max(t0,Math.min(tToday,t1)),b:pts[k].b};
+    pastPts=pts.slice(0,k+1).concat([edge]);
+    futPts=[edge].concat(pts.slice(k+1));
+  }
   let grid="";
-  const gm=new Date(pts[0].t);gm.setDate(1);gm.setMonth(gm.getMonth()+1);
+  const gm=new Date(t0);gm.setDate(1);gm.setMonth(gm.getMonth()+1);
   while(gm.getTime()<t1){
     const x=X(gm.getTime());
     grid+=`<line x1="${x}" y1="${T}" x2="${x}" y2="${H-B}" stroke="var(--line)" stroke-dasharray="3,3"/>`+
@@ -766,17 +797,23 @@ function graphSvg(){
     gm.setMonth(gm.getMonth()+1);
   }
   const zero=ymin<0?`<line x1="${L}" y1="${Y(0)}" x2="${W-R}" y2="${Y(0)}" stroke="#d4645c" stroke-width="1" stroke-dasharray="4,3"/>`:"";
+  const todayLine=(tToday>t0&&tToday<t1)?`<line x1="${X(tToday)}" y1="${T}" x2="${X(tToday)}" y2="${H-B}" stroke="var(--accent)" stroke-width="1.5" opacity="0.5"/><text x="${X(tToday)+3}" y="${T+9}" font-size="9" fill="var(--accent)">今日</text>`:"";
   const minB=Math.min(...bs),minP=pts.find(p=>p.b===minB);
   const endB=pts[pts.length-1].b;
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;">
-    ${grid}${zero}
-    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2"/>
+  const seg=`<div class="seg" style="margin-bottom:8px;">
+      <button class="${chartRange==="all"?"sel":""}" onclick="setRange('all')">過去も見る</button>
+      <button class="${chartRange==="future"?"sel":""}" onclick="setRange('future')">これから3ヶ月</button>
+    </div>`;
+  return seg+`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;">
+    ${grid}${zero}${todayLine}
+    ${pastPts.length?`<path d="${step(pastPts)}" fill="none" stroke="var(--sub)" stroke-width="2" opacity="0.7"/>`:""}
+    <path d="${step(futPts)}" fill="none" stroke="var(--accent)" stroke-width="2"/>
     <circle cx="${X(minP.t)}" cy="${Y(minB)}" r="3.5" fill="${minB<0?"#d4645c":"var(--accent)"}"/>
     <text x="${Math.min(Math.max(X(minP.t)-20,L),W-90)}" y="${Math.min(Y(minB)+16,H-B-2)}" font-size="10" fill="${minB<0?"#d4645c":"var(--sub)"}">最低 ${cyen(minB)}</text>
-    <text x="${L}" y="${T-8}" font-size="10" fill="var(--sub)">今日 ${cyen(bal)}</text>
+    <text x="${L}" y="${T-8}" font-size="10" fill="var(--sub)">${showPast?"起点 "+cyen(base):"今日 "+cyen(todayBal)}</text>
     <text x="${W-R}" y="${T-8}" font-size="10" fill="var(--sub)" text-anchor="end">3ヶ月後 ${cyen(endB)}</text>
   </svg>
-  <p style="font-size:11px;color:var(--sub);margin:4px 0 0;">今日から3ヶ月先までの予測残高。谷が一番きつい時期${minB<0?"。<b style='color:#d4645c;'>赤点線より下はマイナス（要注意！）</b>":"です"}。</p>`;
+  <p style="font-size:11px;color:var(--sub);margin:4px 0 0;">${showPast?"<b>グレー=過去の実績／緑=これからの予測</b>。縦線が今日。":"今日から3ヶ月先までの予測残高。"}谷が一番きつい時期${minB<0?"。<b style='color:#d4645c;'>赤点線より下はマイナス（要注意！）</b>":"です"}。</p>`;
 }
 function calHtml(){
   const base=new Date();base.setDate(1);base.setMonth(base.getMonth()+calOffset);
@@ -802,14 +839,16 @@ function calHtml(){
     </div>`;
   }
   return `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-      <button class="btn small sub" onclick="calNav(-1)" ${calOffset<=0?"disabled":""}>◀ 前月</button>
-      <b>${y}年${m+1}月</b>
+      <button class="btn small sub" onclick="calNav(-1)" ${calOffset<=calMinOffset()?"disabled":""}>◀ 前月</button>
+      <b onclick="calToday()" style="cursor:pointer;">${y}年${m+1}月${calOffset!==0?' <span style="font-size:10px;color:var(--accent);">今月へ戻る</span>':''}</b>
       <button class="btn small sub" onclick="calNav(1)" ${calOffset>=3?"disabled":""}>次月 ▶</button>
     </div>
     <div class="calGrid">${"日月火水木金土".split("").map(w=>`<div style="text-align:center;font-size:10px;color:var(--sub);">${w}</div>`).join("")}${cells}</div>
     <p style="font-size:11px;color:var(--sub);margin:8px 0 0;">上段: その日の入金(+)と出金(−)　下段: その日終わり時点の予測残高</p>`;
 }
-function calNav(dir){calOffset=Math.min(3,Math.max(0,calOffset+dir));renderChart();}
+function calMinOffset(){if(!D.start)return 0;const s=new Date(D.start.date+"T00:00"),n=new Date();return Math.min(0,(s.getFullYear()-n.getFullYear())*12+(s.getMonth()-n.getMonth()));}
+function calNav(dir){calOffset=Math.min(3,Math.max(calMinOffset(),calOffset+dir));renderChart();}
+function calToday(){calOffset=0;renderChart();}
 document.getElementById("chartSeg").addEventListener("click",e=>{if(e.target.tagName==="BUTTON")renderChart();});
 
 /* ========== 貯金目標 ========== */
